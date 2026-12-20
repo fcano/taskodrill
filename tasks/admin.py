@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Task, Project, MassiveTransformativeObjective, DailyPlan, DailyPlanTask
+from .models import Task, Project, DailyPlan, DailyPlanTask
 from myauth.models import MyUser
 from django.contrib.auth.admin import UserAdmin
 
@@ -24,5 +24,4 @@ class DailyPlanAdmin(admin.ModelAdmin):
 admin.site.register(MyUser, MyUserAdmin)
 admin.site.register(Task, TaskAdmin)
 admin.site.register(Project)
-admin.site.register(MassiveTransformativeObjective)
 admin.site.register(DailyPlan, DailyPlanAdmin)
