@@ -1281,6 +1281,18 @@ class GoalDetail(LoginRequiredMixin, DetailView):
         context['weekdays_until_deadline'] = Goal.weekdays_between(datetime.datetime.today().date(), self.object.due_date)
         context['mass_edit_form'] = GoalMassEditForm()
         context['task_list'] = self.object.pending_and_blocked_tasks()
+        # Position (1-based) of each task in the tasks/nextactions list.
+        # Tasks that are not in that list (blocked, not started yet, not
+        # their project's last task, ...) get None, shown as a dash.
+        nextactions_positions = {
+            task.pk: position
+            for position, task in enumerate(
+                Task.get_ordered_tasklist('nextactions', None, None, self.request.user),
+                start=1,
+            )
+        }
+        for task in context['task_list']:
+            task.nextactions_position = nextactions_positions.get(task.pk)
         return context
 
     def get_queryset(self):

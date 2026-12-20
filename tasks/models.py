@@ -265,7 +265,17 @@ class Task(models.Model):
             current_date = current_date + ONE_DAY
 
     @classmethod
-    def get_task_plan(cls, tasklist_slug, available_time, status, start_date, user):
+    def get_ordered_tasklist(cls, tasklist_slug, status, start_date, user):
+        """
+        Return the tasks of one of the special tasklists ('nextactions',
+        'somedaymaybe' or 'notthisweek') in the exact order shown on its
+        list page. For any other slug, return the user's tasks newest
+        first, like get_task_plan() does.
+
+        Side-effect free: unlike get_task_plan(), it does not refresh
+        planned_end_date, so it is safe to call from read-only views
+        such as the goal detail page.
+        """
         from django.db.models import Q, F, Case, When, IntegerField, DateTimeField
 
         if status:
@@ -367,25 +377,41 @@ class Task(models.Model):
                 'timer_session'
             )
 
-            Task.update_planned_end_date(tasks)
+            return tasks
 
-            # Scheduler
-            if not available_time:
-                return tasks
-            else:
-                selected_task_ids = []
+    @classmethod
+    def get_task_plan(cls, tasklist_slug, available_time, status, start_date, user):
+        """
+        The tasks of a tasklist in the order shown on its list page.
 
-                total_required_time = 0
-                for task in tasks:
-                    task_length = task.length or 1
-                    if total_required_time + task_length <= available_time:
-                        selected_task_ids.append(task.id)
-                        total_required_time += task_length
+        On top of get_ordered_tasklist(), it refreshes planned_end_date
+        for the special tasklists and, when available_time is given,
+        returns only the tasks that fit in that much time (scheduler).
+        """
+        tasks = cls.get_ordered_tasklist(tasklist_slug, status, start_date, user)
 
-                selected_tasks = cls.objects.filter(id__in=selected_task_ids).select_related(
-                    'timer_session'
-                )
-                return selected_tasks
+        if (tasklist_slug is None) or (tasklist_slug not in ['nextactions', 'somedaymaybe', 'notthisweek']):
+            return tasks
+
+        Task.update_planned_end_date(tasks)
+
+        # Scheduler
+        if not available_time:
+            return tasks
+
+        selected_task_ids = []
+
+        total_required_time = 0
+        for task in tasks:
+            task_length = task.length or 1
+            if total_required_time + task_length <= available_time:
+                selected_task_ids.append(task.id)
+                total_required_time += task_length
+
+        selected_tasks = cls.objects.filter(id__in=selected_task_ids).select_related(
+            'timer_session'
+        )
+        return selected_tasks
 
     @classmethod
     def update_planned_end_date(cls, tasks):

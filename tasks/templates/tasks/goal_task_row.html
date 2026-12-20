@@ -4,6 +4,7 @@
   <td><a href="{{ task.get_absolute_url }}">{{ task.name }}</a></td>
   <td>{{ task.goal.name }}</td>
   <td>{{ task.get_tasklist_display }}</td>
+  <td>{{ task.nextactions_position|default_if_none:"—" }}</td>
   <td>{{ task.start_date | default_if_none:"no date"}}</td>
   <td>{{ task.start_time | default_if_none:"no time"}}</td>
   <td>{{ task.due_date | default_if_none:"no date"}}{% if task.flexible_due_date %} ~{% endif %}{% if task.milestone %} &#x1F3AF;{% endif %}</td>
