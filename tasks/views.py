@@ -1307,6 +1307,25 @@ class GoalList(LoginRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super(GoalList, self).get_context_data(**kwargs)
         context['filter'] = self.request.GET.get('filter')
+        # Position (1-based) of each task in the tasks/nextactions list,
+        # same as in GoalDetail.
+        nextactions_positions = {
+            task.pk: position
+            for position, task in enumerate(
+                Task.get_ordered_tasklist('nextactions', None, None, self.request.user),
+                start=1,
+            )
+        }
+        # Lowest nextactions position (position of the earliest task) among
+        # the goal's tasks, shown as a column in the goal list. None when
+        # no task of the goal is in the nextactions list.
+        for goal in context['goal_list']:
+            positions = [
+                nextactions_positions[task.pk]
+                for task in goal.pending_and_blocked_tasks()
+                if task.pk in nextactions_positions
+            ]
+            goal.early_nextactions_position = min(positions) if positions else None
         return context
 
     def get_queryset(self):

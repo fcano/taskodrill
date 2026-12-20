@@ -2105,6 +2105,25 @@ class GoalListTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Test Goal')
 
+    def test_goal_list_shows_due_date_task_count_and_early_nextactions_position(self):
+        goal = Goal.objects.get(name='Test Goal')
+        goal.due_date = datetime.date(2026, 12, 31)
+        goal.save()
+        task1 = Task.objects.create(
+            name='First Task', goal=goal, status=Task.PENDING,
+            tasklist=Task.NEXT_ACTION, goal_position=1, user=self.user,
+        )
+        Task.objects.create(
+            name='Second Task', goal=goal, status=Task.PENDING,
+            tasklist=Task.NEXT_ACTION, goal_position=2, user=self.user,
+        )
+        response = self.client.get(reverse('goal_list'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Dec. 31, 2026')
+        self.assertContains(response, 'Early NA position')
+        goals = {g.pk: g for g in response.context['goal_list']}
+        self.assertEqual(goals[goal.pk].early_nextactions_position, 1)
+
 class GoalUpdateTest(TestCase):
     def setUp(self):
         self.user = MyUser.objects.create_user(username='testuser', password='12345')

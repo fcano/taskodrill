@@ -17,12 +17,18 @@
       <tr>
         <th>Name</th>
         <th>Status</th>
+        <th>Due date</th>
+        <th>Tasks</th>
+        <th>Early NA position</th>
         <th></th>
       </tr>
       {% for goal in goal_list %}
       <tr id="goal_row_{{ goal.id }}">
-        <td><a href="{{ goal.get_absolute_url }}">{{ goal.name }}</a> ({{ goal.due_date }}) ({{ goal.pending_tasks.count }})</td>
+        <td><a href="{{ goal.get_absolute_url }}">{{ goal.name }}</a></td>
         <td>{{ goal.get_status_display }}</td>
+        <td>{{ goal.due_date }}</td>
+        <td>{{ goal.pending_tasks.count }}</td>
+        <td>{{ goal.early_nextactions_position|default:"—" }}</td>
         <td><a href="{% url 'goal_delete' goal.pk %}" class="confirm-delete"><img src="/static/tasks/trash-2.svg" /></a></td>
       </tr>
       {% endfor %}
