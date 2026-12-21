@@ -272,10 +272,12 @@ class Task(models.Model):
         list page. For any other slug, return the user's tasks newest
         first, like get_task_plan() does.
 
-        The 'nextactions' list shows every next action, including the
-        ones whose start date is still in the future and the ones
-        blocked by another task; _apply_nextactions_ordering_rules()
-        places them after the tasks that must go first.
+        The 'nextactions' list shows the next actions that have
+        already started plus the ones blocked by another task, which
+        _apply_nextactions_ordering_rules() places right after the
+        task that blocks them. Next actions whose start date is still
+        in the future are not shown, unless start_date == 'ignore'
+        (used by the daily plan selection, which plans future days).
 
         Side-effect free: unlike get_task_plan(), it does not refresh
         planned_end_date, so it is safe to call from read-only views
@@ -294,13 +296,11 @@ class Task(models.Model):
 
         if start_date and start_date == 'ignore':
             query = Q()
-        elif is_nextactions:
-            # Every next action is shown, including the ones whose start
-            # date is still in the future: the list ordering (see
-            # _apply_nextactions_ordering_rules) places them after the
-            # tasks due/planned before their start date.
-            query = Q()
         else:
+            # Only tasks that have already started are shown. The daily
+            # plan selection passes 'ignore' above because it plans
+            # future days, so future-start next actions are candidates
+            # there.
             q1 = Q(start_date=datetime.date.today()) & Q(start_time__lte=datetime.datetime.now())
             q2 = Q(start_date=datetime.date.today()) & Q(start_time__isnull=True)
             q3 = Q(start_date__lt=datetime.date.today())

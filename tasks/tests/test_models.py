@@ -397,6 +397,10 @@ class UpdatePlannedEndDateTests(TestCase):
         date, but the tasks that come before it in the list keep their
         own (earlier) planned dates.
 
+        The plan is requested with 'ignore' because the nextactions
+        list itself no longer shows future-start tasks; the daily plan
+        selection still plans them for future days.
+
         Regression test: the grouping loop used to fast-forward a
         shared plan_date variable, and the assignment loop then started
         from that value, shifting the whole plan (first task included)
@@ -415,7 +419,7 @@ class UpdatePlannedEndDateTests(TestCase):
             start_date=datetime.date(2027, 4, 5), length=1,
         )
 
-        Task.get_task_plan('nextactions', None, None, None, self.user)
+        Task.get_task_plan('nextactions', None, None, 'ignore', self.user)
 
         early.refresh_from_db()
         middle.refresh_from_db()

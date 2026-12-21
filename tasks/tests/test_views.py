@@ -549,10 +549,10 @@ class TaskListViewTests(TestCase):
 
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        # The new instance is shown even though it starts tomorrow.
+        # The new instance starts tomorrow, so it is not shown yet.
         self.assertQuerySetEqual(
             response.context["task_list"],
-            ["<Task: Testing AJAX task>"],
+            [],
             transform=repr,
         )
         tasks_list = Task.objects.filter(
@@ -584,10 +584,10 @@ class TaskListViewTests(TestCase):
 
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        # The new instance is shown even though it starts tomorrow.
+        # The new instance starts tomorrow, so it is not shown yet.
         self.assertQuerySetEqual(
             response.context["task_list"],
-            ["<Task: Testing AJAX task>"],
+            [],
             transform=repr,
         )
 
@@ -620,10 +620,10 @@ class TaskListViewTests(TestCase):
 
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        # The new instance is shown even though it starts tomorrow.
+        # The new instance starts tomorrow, so it is not shown yet.
         self.assertQuerySetEqual(
             response.context["task_list"],
-            ["<Task: Testing AJAX task>"],
+            [],
             transform=repr,
         )
 
@@ -656,10 +656,10 @@ class TaskListViewTests(TestCase):
 
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        # The new instance is shown even though it starts tomorrow.
+        # The new instance starts tomorrow, so it is not shown yet.
         self.assertQuerySetEqual(
             response.context["task_list"],
-            ["<Task: Testing AJAX task>"],
+            [],
             transform=repr,
         )
 
@@ -705,7 +705,7 @@ class TaskListViewTests(TestCase):
             transform=repr,
         )
 
-    def test_task_start_date_future_appears(self):
+    def test_task_start_date_future_hidden(self):
         self.client.login(username="testuser", password="testpassword")
         Task.objects.create(
             name="Testing tasks in the future",
@@ -717,11 +717,11 @@ class TaskListViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertQuerySetEqual(
             response.context["task_list"],
-            ["<Task: Testing tasks in the future>"],
+            [],
             transform=repr,
         )
 
-    def test_task_start_date_future_appears_after_tasks_due_before_it(self):
+    def test_task_start_date_future_hidden_between_due_tasks(self):
         user = mylogin(self)
         due_before_start = Task.objects.create(
             name="Due in 1 day",
@@ -740,22 +740,19 @@ class TaskListViewTests(TestCase):
             user=user,
             tasklist=Task.NEXT_ACTION,
             start_date=datetime.date.today() + datetime.timedelta(days=5),
-            # Due date chosen so the database order alone would put this
-            # task between the other two.
             due_date=datetime.date.today() + datetime.timedelta(days=2),
         )
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        # The task that starts in 5 days goes after both tasks that are
-        # due/planned before its start date, and before nothing else
-        # remains: it lands at the end of the dated group.
+        # The task that starts in 5 days is not shown at all; only the
+        # tasks that have already started appear.
         self.assertQuerySetEqual(
             response.context["task_list"],
-            [repr(due_before_start), repr(due_after_start), repr(future)],
+            [repr(due_before_start), repr(due_after_start)],
             transform=repr,
         )
 
-    def test_task_start_date_today_time_future_appears(self):
+    def test_task_start_date_today_time_future_hidden(self):
         self.client.login(username="testuser", password="testpassword")
         Task.objects.create(
             name="Testing tasks starting later today",
@@ -768,7 +765,7 @@ class TaskListViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertQuerySetEqual(
             response.context["task_list"],
-            ["<Task: Testing tasks starting later today>"],
+            [],
             transform=repr,
         )
 
@@ -896,7 +893,7 @@ class TaskListViewTests(TestCase):
         task5 = create_task(user=user, project=project)
 
 
-    def test_project_task_start_date_future_shown_wo_end_date(self):
+    def test_project_task_start_date_future_not_shown_wo_end_date(self):
         user = mylogin(self)
         project = create_project(user)
         task1 = Task.objects.create(
@@ -904,27 +901,25 @@ class TaskListViewTests(TestCase):
             start_date=datetime.date.today() + datetime.timedelta(5),
             tasklist=Task.NEXT_ACTION,
             project=project,
-            project_order=1,
             user=user,
         )
-        Task.objects.create(
+        task2 = Task.objects.create(
             name="Testing task 2",
             tasklist=Task.NEXT_ACTION,
             project=project,
-            project_order=2,
             user=user,
         )
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        # The project's first task is shown even though it has not
-        # started yet; the rest of the project waits for its turn.
+        # The project's current task has not started yet, so the
+        # project has nothing to show in the Next Actions list.
         self.assertQuerySetEqual(
             response.context["task_list"],
-            [repr(task1)],
+            [],
             transform=repr,
         )
 
-    def test_project_task_start_date_future_shown_w_due_date(self):
+    def test_project_task_start_date_future_not_shown_w_due_date(self):
         user = mylogin(self)
         project = create_project(user)
         task1 = Task.objects.create(
@@ -933,22 +928,22 @@ class TaskListViewTests(TestCase):
             due_date=datetime.date.today() + datetime.timedelta(15),
             tasklist=Task.NEXT_ACTION,
             project=project,
-            project_order=1,
             user=user,
         )
-        Task.objects.create(
+        task2 = Task.objects.create(
             name="Testing task 2",
             tasklist=Task.NEXT_ACTION,
             due_date=datetime.date.today() + datetime.timedelta(15),
             project=project,
-            project_order=2,
             user=user,
         )
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
+        # The project's current task has not started yet, so the
+        # project has nothing to show in the Next Actions list.
         self.assertQuerySetEqual(
             response.context["task_list"],
-            [repr(task1)],
+            [],
             transform=repr,
         )
 
