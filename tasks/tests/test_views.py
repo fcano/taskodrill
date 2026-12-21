@@ -2630,6 +2630,67 @@ class TaskMassEditTasklistTests(TestCase):
         self.assertEqual(other_task.tasklist, Task.NEXT_ACTION)
 
 
+class TaskMassEditDeleteTests(TestCase):
+    def setUp(self):
+        self.user = MyUser.objects.create_user(username='testuser', password='12345')
+        self.client.login(username='testuser', password='12345')
+        self.t1 = Task.objects.create(
+            name='Task 1', user=self.user, tasklist=Task.NEXT_ACTION, status=Task.PENDING,
+        )
+        self.t2 = Task.objects.create(
+            name='Task 2', user=self.user, tasklist=Task.NEXT_ACTION, status=Task.PENDING,
+        )
+
+    def _post(self, data):
+        return self.client.post(reverse('task_mass_edit'), data=data)
+
+    def test_mass_delete_removes_selected_tasks(self):
+        resp = self._post({
+            'task_ids': f'{self.t1.pk},{self.t2.pk}',
+            'delete': '1',
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()['ok'])
+        self.assertFalse(Task.objects.filter(pk__in=[self.t1.pk, self.t2.pk]).exists())
+
+    def test_mass_delete_only_removes_selected_tasks(self):
+        resp = self._post({
+            'task_ids': str(self.t1.pk),
+            'delete': '1',
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Task.objects.filter(pk=self.t1.pk).exists())
+        self.assertTrue(Task.objects.filter(pk=self.t2.pk).exists())
+
+    def test_mass_delete_does_not_affect_other_users_tasks(self):
+        other = MyUser.objects.create_user(username='other', password='pass')
+        other_task = Task.objects.create(
+            name='Other task', user=other, tasklist=Task.NEXT_ACTION, status=Task.PENDING,
+        )
+        resp = self._post({
+            'task_ids': str(other_task.pk),
+            'delete': '1',
+        })
+        self.assertEqual(resp.status_code, 404)
+        self.assertTrue(Task.objects.filter(pk=other_task.pk).exists())
+
+    def test_mass_delete_clears_blocked_by_reference(self):
+        blocker = Task.objects.create(
+            name='Blocker', user=self.user, tasklist=Task.NEXT_ACTION, status=Task.PENDING,
+        )
+        blocked = Task.objects.create(
+            name='Blocked', user=self.user, tasklist=Task.NEXT_ACTION,
+            status=Task.BLOCKED, blocked_by=blocker,
+        )
+        resp = self._post({
+            'task_ids': str(blocker.pk),
+            'delete': '1',
+        })
+        self.assertEqual(resp.status_code, 200)
+        blocked.refresh_from_db()
+        self.assertIsNone(blocked.blocked_by)
+
+
 class FolderAutocompleteCreateTests(TestCase):
     """Inline folder creation from the task form's Folder autocomplete."""
 

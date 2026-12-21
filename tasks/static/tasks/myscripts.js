@@ -174,6 +174,12 @@ $(document).on('click', '#mass-move-to-nextaction', function () {
     massEditRequest({ tasklist: '0' });
 });
 
+$(document).on('click', '#mass-delete', function () {
+    var count = getSelectedTaskIds().length;
+    if (!confirm('Delete ' + count + ' selected task' + (count === 1 ? '' : 's') + '? This cannot be undone.')) return;
+    massEditRequest({ delete: '1' });
+});
+
 // ─── Mark as done (task detail page) ─────────────────────────────────────────
 $(document).on('click', '#task_detail_mark_done', function () {
     var $btn = $(this);

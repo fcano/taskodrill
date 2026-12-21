@@ -142,6 +142,7 @@ class TaskMassEditForm(forms.Form):
     start_date = forms.DateField(required=False, widget=DateInput(attrs={'class': 'form-control form-control-sm'}))
     clear_due_date = forms.BooleanField(required=False)
     clear_start_date = forms.BooleanField(required=False)
+    delete = forms.BooleanField(required=False)
     tasklist = forms.ChoiceField(
         required=False,
         choices=TASKLIST_CHOICES,

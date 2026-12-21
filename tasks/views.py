@@ -1227,6 +1227,12 @@ class TaskMassEdit(LoginRequiredMixin, View):
         if not tasks:
             return JsonResponse({'error': 'no tasks found'}, status=404)
 
+        # Mass delete: mutually exclusive with the field edits below.
+        if form.cleaned_data.get('delete'):
+            deleted, _ = Task.objects.filter(pk__in=[t.pk for t in tasks]).delete()
+            next_url = request.POST.get('next') or request.META.get('HTTP_REFERER') or '/'
+            return JsonResponse({'ok': True, 'deleted': deleted, 'next': next_url})
+
         update_fields = []
 
         if form.cleaned_data.get('clear_due_date'):
