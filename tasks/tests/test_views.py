@@ -735,19 +735,23 @@ class TaskListViewTests(TestCase):
             tasklist=Task.NEXT_ACTION,
             due_date=datetime.date.today() + datetime.timedelta(days=10),
         )
-        Task.objects.create(
+        future = Task.objects.create(
             name="Starts in 5 days",
             user=user,
             tasklist=Task.NEXT_ACTION,
             start_date=datetime.date.today() + datetime.timedelta(days=5),
+            # Due date chosen so the database order alone would put this
+            # task between the other two.
+            due_date=datetime.date.today() + datetime.timedelta(days=2),
         )
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        # The task that starts in 5 days goes after the one due before
-        # its start date and before the one due after it.
+        # The task that starts in 5 days goes after both tasks that are
+        # due/planned before its start date, and before nothing else
+        # remains: it lands at the end of the dated group.
         self.assertQuerySetEqual(
             response.context["task_list"],
-            [repr(due_before_start), "<Task: Starts in 5 days>", repr(due_after_start)],
+            [repr(due_before_start), repr(due_after_start), repr(future)],
             transform=repr,
         )
 

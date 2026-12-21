@@ -568,11 +568,6 @@ class Task(models.Model):
         import pytz
         import datetime
 
-        # Calculate planned date for each group of tasks
-        groups = []
-        current_group = []
-        group_sum = 0
-
         madrid_tz = pytz.timezone('Europe/Madrid')
         now = timezone.localtime(timezone.now(), madrid_tz)
         today_six_pm = now.replace(hour=18, minute=0, second=0, microsecond=0)
@@ -584,51 +579,58 @@ class Task(models.Model):
 
         first_group = True
 
-        # Start planning from today (or first working day if today is not one)
         holiday_ranges = HolidayPeriod.get_holiday_ranges()
-        plan_date = datetime.date.today()
-        if not cls.is_working_day(plan_date, holiday_ranges):
-            plan_date = cls.next_business_day(plan_date, holiday_ranges)
+
+        # Each group is planned on its own date. The date is tracked per
+        # group while grouping (not recomputed afterwards), because a
+        # not-yet-started task fast-forwards *its* group to the task's
+        # start date without moving the date of the earlier groups.
+        groups = []  # (group_date, [tasks]) pairs
+        current_group = []
+        current_group_date = datetime.date.today()
+        if not cls.is_working_day(current_group_date, holiday_ranges):
+            current_group_date = cls.next_business_day(current_group_date, holiday_ranges)
+        group_sum = 0
 
         for task in tasks:
             # A task cannot be worked on before its start date:
             # fast-forward the plan to that day (next working day when
             # the start date falls on a weekend or holiday).
-            if task.start_date and task.start_date > plan_date:
+            if task.start_date and task.start_date > current_group_date:
                 if current_group:
-                    groups.append(current_group)
+                    groups.append((current_group_date, current_group))
                     current_group = []
                     group_sum = 0
                 first_group = False
-                plan_date = task.start_date
-                if not cls.is_working_day(plan_date, holiday_ranges):
-                    plan_date = cls.next_business_day(plan_date, holiday_ranges)
+                current_group_date = task.start_date
+                if not cls.is_working_day(current_group_date, holiday_ranges):
+                    current_group_date = cls.next_business_day(current_group_date, holiday_ranges)
 
-            if first_group and plan_date == datetime.date.today():
+            if first_group and current_group_date == datetime.date.today():
                 working_time_available_time = delta.total_seconds() / 3600
             else:
                 working_time_available_time = 8
 
             task_length = task.length or 1
             if float(group_sum) + float(task_length) > working_time_available_time:
-                groups.append(current_group)
+                groups.append((current_group_date, current_group))
                 current_group = [task]
                 group_sum = float(task_length)
+                current_group_date = cls.next_business_day(current_group_date, holiday_ranges)
                 first_group = False
             else:
                 current_group.append(task)
                 group_sum += float(task_length)
 
         if current_group:
-            groups.append(current_group)
+            groups.append((current_group_date, current_group))
 
         tasks_to_update = []
-        for group in groups:
+        for group_date, group in groups:
             for task in group:
-                if task.planned_end_date != plan_date:
-                    task.planned_end_date = plan_date
+                if task.planned_end_date != group_date:
+                    task.planned_end_date = group_date
                     tasks_to_update.append(task)
-            plan_date = cls.next_business_day(plan_date, holiday_ranges)
 
         if tasks_to_update:
             cls.objects.bulk_update(tasks_to_update, ['planned_end_date'])

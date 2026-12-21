@@ -380,6 +380,51 @@ class TaskTests(TestCase):
         self.assertEqual(next_day, datetime.date(2025, 9, 29))
 
 
+class UpdatePlannedEndDateTests(TestCase):
+    """
+    Regression tests for Task.update_planned_end_date(), which plans
+    the next actions list into 8h-per-working-day groups starting
+    today.
+    """
+
+    def setUp(self):
+        self.user = MyUser.objects.create_user(username='testuser', password='12345')
+
+    @time_machine.travel(datetime.datetime(2026, 12, 21, 10, 0))
+    def test_far_future_start_task_does_not_move_earlier_groups(self):
+        """
+        A task that starts far in the future is planned at its start
+        date, but the tasks that come before it in the list keep their
+        own (earlier) planned dates.
+
+        Regression test: the grouping loop used to fast-forward a
+        shared plan_date variable, and the assignment loop then started
+        from that value, shifting the whole plan (first task included)
+        to the future start date.
+        """
+        early = Task.objects.create(
+            name='Due today', user=self.user, tasklist=Task.NEXT_ACTION,
+            due_date=datetime.date.today(), length=1,
+        )
+        middle = Task.objects.create(
+            name='Due tomorrow', user=self.user, tasklist=Task.NEXT_ACTION,
+            due_date=datetime.date.today() + datetime.timedelta(days=1), length=1,
+        )
+        future = Task.objects.create(
+            name='Starts in April', user=self.user, tasklist=Task.NEXT_ACTION,
+            start_date=datetime.date(2027, 4, 5), length=1,
+        )
+
+        Task.get_task_plan('nextactions', None, None, None, self.user)
+
+        early.refresh_from_db()
+        middle.refresh_from_db()
+        future.refresh_from_db()
+        self.assertEqual(early.planned_end_date, datetime.date(2026, 12, 21))
+        self.assertEqual(middle.planned_end_date, datetime.date(2026, 12, 21))
+        self.assertGreaterEqual(future.planned_end_date, datetime.date(2027, 4, 5))
+
+
 class NextActionsOrderingRulesTests(TestCase):
     """
     Unit tests for Task._apply_nextactions_ordering_rules(), which
