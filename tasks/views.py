@@ -1596,8 +1596,7 @@ class DailyPlanSelect(LoginRequiredMixin, View):
     business day. If a plan already exists for that date, it is loaded as
     the current selection and can still be edited.
 
-    Candidates include next actions that have not started yet (future
-    start dates), since the plan is for a future day.
+    Candidates are all the next actions, in the nextactions list order.
     """
 
     def get(self, request, *args, **kwargs):
@@ -1616,20 +1615,19 @@ class DailyPlanSelect(LoginRequiredMixin, View):
                 plan_tasks_by_id[task.id] = task
 
         # Candidates keep the exact same order as the nextactions list,
-        # with the current selection marked on each row. 'ignore' also
-        # shows next actions whose start date is still in the future.
+        # with the current selection marked on each row.
         rows = []
         seen_ids = set()
         candidates = Task.get_task_plan(
-            'nextactions', None, None, 'ignore', request.user
+            'nextactions', None, None, None, request.user
         )
         for task in candidates:
             rows.append({'task': task, 'selected': task.id in selected_ids})
             seen_ids.add(task.id)
 
         # Tasks already in the draft but no longer visible as next
-        # actions (moved to another list, future start date, done, ...)
-        # stay at the end so they can still be reviewed and unchecked.
+        # actions (moved to another list, done, ...) stay at the end so
+        # they can still be reviewed and unchecked.
         for task_id, task in plan_tasks_by_id.items():
             if task_id not in seen_ids:
                 rows.append({'task': task, 'selected': True})

@@ -380,6 +380,107 @@ class TaskTests(TestCase):
         self.assertEqual(next_day, datetime.date(2025, 9, 29))
 
 
+class NextActionsOrderingRulesTests(TestCase):
+    """
+    Unit tests for Task._apply_nextactions_ordering_rules(), which
+    positions not-yet-started and blocked tasks in the next actions
+    list.
+
+    The tasks are created in the Someday/Maybe list on purpose: every
+    Task.save() re-plans the whole next actions list (see
+    reschedule_flexible_tasks), which would overwrite the due/planned
+    dates these tests need to pin.
+    """
+
+    def setUp(self):
+        self.user = MyUser.objects.create_user(username='testuser', password='12345')
+
+    def _task(self, **kwargs):
+        kwargs.setdefault('user', self.user)
+        kwargs.setdefault('tasklist', Task.SOMEDAY_MAYBE)
+        return Task.objects.create(**kwargs)
+
+    def test_future_start_task_after_tasks_planned_before_its_start_date(self):
+        task_a = self._task(
+            name='A', due_date=datetime.date.today() + datetime.timedelta(days=1),
+        )
+        task_b = self._task(
+            name='B', due_date=datetime.date.today() + datetime.timedelta(days=7),
+        )
+        # Due in 10 days, but planned to be done in 3 days.
+        task_c = self._task(
+            name='C',
+            due_date=datetime.date.today() + datetime.timedelta(days=10),
+            planned_end_date=datetime.date.today() + datetime.timedelta(days=3),
+        )
+        # Starts in 5 days (its due date would make the database order
+        # put it right after task_a).
+        future = self._task(
+            name='F',
+            start_date=datetime.date.today() + datetime.timedelta(days=5),
+            due_date=datetime.date.today() + datetime.timedelta(days=2),
+        )
+
+        # The order the database query gives (by due date).
+        ordered = Task._apply_nextactions_ordering_rules(
+            [task_a, future, task_b, task_c]
+        )
+
+        # The task planned 3 days from now must come before the one
+        # starting in 5 days, even though its due date is later.
+        self.assertEqual([t.name for t in ordered], ['A', 'B', 'C', 'F'])
+
+    def test_blocked_task_after_future_start_blocker(self):
+        blocker = self._task(
+            name='Blocker',
+            start_date=datetime.date.today() + datetime.timedelta(days=5),
+        )
+        blocked = self._task(
+            name='Blocked',
+            status=Task.BLOCKED,
+            blocked_by=blocker,
+            # Overdue, so the database order alone would put it first.
+            due_date=datetime.date.today() - datetime.timedelta(days=1),
+        )
+        other = self._task(
+            name='Other',
+            due_date=datetime.date.today() + datetime.timedelta(days=1),
+        )
+
+        ordered = Task._apply_nextactions_ordering_rules(
+            [blocked, other, blocker]
+        )
+
+        # The blocker is placed by its start date, and the blocked task
+        # follows it even though it is more overdue.
+        self.assertEqual([t.name for t in ordered], ['Other', 'Blocker', 'Blocked'])
+
+    def test_future_start_blocked_task_not_before_its_start_date(self):
+        blocker = self._task(
+            name='Blocker',
+            due_date=datetime.date.today() + datetime.timedelta(days=1),
+        )
+        task_x = self._task(
+            name='X',
+            due_date=datetime.date.today() + datetime.timedelta(days=3),
+        )
+        blocked = self._task(
+            name='Blocked',
+            status=Task.BLOCKED,
+            blocked_by=blocker,
+            start_date=datetime.date.today() + datetime.timedelta(days=5),
+            due_date=datetime.date.today() + datetime.timedelta(days=2),
+        )
+
+        ordered = Task._apply_nextactions_ordering_rules(
+            [blocker, blocked, task_x]
+        )
+
+        # The blocked task goes after its blocker, but never before the
+        # tasks due/planned around its own start date.
+        self.assertEqual([t.name for t in ordered], ['Blocker', 'X', 'Blocked'])
+
+
 class GoalModelTests(TestCase):
 
     def setUp(self):    

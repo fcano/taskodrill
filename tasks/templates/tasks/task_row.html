@@ -2,7 +2,7 @@
   <td class="text-nowrap">
     <input class="align-middle task-select-checkbox" type="checkbox" id="checkbox_{{ task.id }}" data-task-id="{{ task.id }}" value="{{ task.id }}" title="Mark as done" autocomplete="off">
   </td>
-  <td>{{ task.name|urlizetrunc:50 }}</td>
+  <td>{{ task.name|urlizetrunc:50 }}{% if task.blocked_by %}<br /><small class="text-muted">blocked by <a href="{{ task.blocked_by.get_absolute_url }}">{{ task.blocked_by.name|truncatechars:40 }}</a></small>{% endif %}</td>
   <td>{{ task.display_deliverable }}</td>
   <td id="tasks_td_due_date_{{ task.id }}">{% if task.is_time_constrained %}<span class="late-indicator" data-toggle="tooltip" title="Late: planned end date is past the due date">&#9200;</span> {% endif %}{{ task.due_date | default_if_none:"no date"}}{% if task.flexible_due_date %} ~{% endif %}</td>
   <td id="tasks_td_planned_end_date_{{ task.id }}">{{ task.planned_end_date | default_if_none:"no date"}}</td>

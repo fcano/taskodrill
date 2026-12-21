@@ -549,7 +549,12 @@ class TaskListViewTests(TestCase):
 
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["task_list"], [])
+        # The new instance is shown even though it starts tomorrow.
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            ["<Task: Testing AJAX task>"],
+            transform=repr,
+        )
         tasks_list = Task.objects.filter(
             name="Testing AJAX task", user=user, status=Task.PENDING
         )
@@ -579,7 +584,12 @@ class TaskListViewTests(TestCase):
 
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["task_list"], [])
+        # The new instance is shown even though it starts tomorrow.
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            ["<Task: Testing AJAX task>"],
+            transform=repr,
+        )
 
         tasks_list = Task.objects.filter(
             name="Testing AJAX task", user=user, status=Task.PENDING
@@ -610,7 +620,12 @@ class TaskListViewTests(TestCase):
 
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["task_list"], [])
+        # The new instance is shown even though it starts tomorrow.
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            ["<Task: Testing AJAX task>"],
+            transform=repr,
+        )
 
         tasks_list = Task.objects.filter(
             name="Testing AJAX task", user=user, status=Task.PENDING
@@ -641,7 +656,12 @@ class TaskListViewTests(TestCase):
 
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["task_list"], [])
+        # The new instance is shown even though it starts tomorrow.
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            ["<Task: Testing AJAX task>"],
+            transform=repr,
+        )
 
         tasks_list = Task.objects.filter(
             name="Testing AJAX task", user=user, status=Task.PENDING
@@ -685,7 +705,7 @@ class TaskListViewTests(TestCase):
             transform=repr,
         )
 
-    def test_task_start_date_future_does_not_appear(self):
+    def test_task_start_date_future_appears(self):
         self.client.login(username="testuser", password="testpassword")
         Task.objects.create(
             name="Testing tasks in the future",
@@ -695,12 +715,46 @@ class TaskListViewTests(TestCase):
         )
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["task_list"], [])
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            ["<Task: Testing tasks in the future>"],
+            transform=repr,
+        )
 
-    def test_task_start_date_today_time_future_does_not_appear(self):
+    def test_task_start_date_future_appears_after_tasks_due_before_it(self):
+        user = mylogin(self)
+        due_before_start = Task.objects.create(
+            name="Due in 1 day",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            due_date=datetime.date.today() + datetime.timedelta(days=1),
+        )
+        due_after_start = Task.objects.create(
+            name="Due in 10 days",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            due_date=datetime.date.today() + datetime.timedelta(days=10),
+        )
+        Task.objects.create(
+            name="Starts in 5 days",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            start_date=datetime.date.today() + datetime.timedelta(days=5),
+        )
+        response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
+        self.assertEqual(response.status_code, 200)
+        # The task that starts in 5 days goes after the one due before
+        # its start date and before the one due after it.
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            [repr(due_before_start), "<Task: Starts in 5 days>", repr(due_after_start)],
+            transform=repr,
+        )
+
+    def test_task_start_date_today_time_future_appears(self):
         self.client.login(username="testuser", password="testpassword")
         Task.objects.create(
-            name="Testing tasks in the future",
+            name="Testing tasks starting later today",
             start_date=datetime.date.today(),
             start_time=datetime.datetime.now() + datetime.timedelta(minutes=10),
             tasklist=Task.NEXT_ACTION,
@@ -708,7 +762,11 @@ class TaskListViewTests(TestCase):
         )
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["task_list"], [])
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            ["<Task: Testing tasks starting later today>"],
+            transform=repr,
+        )
 
     def test_task_start_date_today_time_past_does_appear(self):
         self.client.login(username="testuser", password="testpassword")
@@ -727,6 +785,103 @@ class TaskListViewTests(TestCase):
             transform=repr,
         )
 
+    def test_blocked_task_shown_after_its_blocker(self):
+        user = mylogin(self)
+        blocker = Task.objects.create(
+            name="Blocker",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            due_date=datetime.date.today() + datetime.timedelta(days=1),
+        )
+        blocked = Task.objects.create(
+            name="Blocked",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            status=Task.BLOCKED,
+            blocked_by=blocker,
+            # More urgent than its blocker, but it cannot be done first.
+            due_date=datetime.date.today() - datetime.timedelta(days=1),
+        )
+        other = Task.objects.create(
+            name="Other",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            due_date=datetime.date.today() + datetime.timedelta(days=2),
+        )
+        response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
+        self.assertEqual(response.status_code, 200)
+        # The blocked task is shown right after its blocker, even
+        # though its own due date is earlier.
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            [repr(blocker), repr(blocked), repr(other)],
+            transform=repr,
+        )
+
+    def test_blocked_chain_shown_in_chain_order(self):
+        user = mylogin(self)
+        task1 = Task.objects.create(
+            name="First",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            due_date=datetime.date.today() + datetime.timedelta(days=1),
+        )
+        task2 = Task.objects.create(
+            name="Second",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            status=Task.BLOCKED,
+            blocked_by=task1,
+            due_date=datetime.date.today() + datetime.timedelta(days=1),
+        )
+        task3 = Task.objects.create(
+            name="Third",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            status=Task.BLOCKED,
+            blocked_by=task2,
+            # Overdue, so the database order alone would put it first.
+            due_date=datetime.date.today() - datetime.timedelta(days=1),
+        )
+        response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
+        self.assertEqual(response.status_code, 200)
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            [repr(task1), repr(task2), repr(task3)],
+            transform=repr,
+        )
+
+    def test_blocked_task_whose_blocker_is_not_in_the_list_keeps_its_position(self):
+        user = mylogin(self)
+        Task.objects.create(
+            name="In another list",
+            user=user,
+            tasklist=Task.SOMEDAY_MAYBE,
+        )
+        blocked = Task.objects.create(
+            name="Blocked by a someday/maybe task",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            status=Task.BLOCKED,
+            blocked_by=Task.objects.get(name="In another list"),
+            due_date=datetime.date.today() + datetime.timedelta(days=1),
+        )
+        other = Task.objects.create(
+            name="Other",
+            user=user,
+            tasklist=Task.NEXT_ACTION,
+            due_date=datetime.date.today() + datetime.timedelta(days=2),
+        )
+        response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
+        self.assertEqual(response.status_code, 200)
+        # Without its blocker in the list, the blocked task keeps the
+        # position its due date gives it.
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            [repr(blocked), repr(other)],
+            transform=repr,
+        )
+
     def test_task_reorder_handle_exists(self):
         user = mylogin(self)
         project = create_project(user)
@@ -737,7 +892,7 @@ class TaskListViewTests(TestCase):
         task5 = create_task(user=user, project=project)
 
 
-    def test_project_task_start_date_future_not_shown_wo_end_date(self):
+    def test_project_task_start_date_future_shown_wo_end_date(self):
         user = mylogin(self)
         project = create_project(user)
         task1 = Task.objects.create(
@@ -745,19 +900,27 @@ class TaskListViewTests(TestCase):
             start_date=datetime.date.today() + datetime.timedelta(5),
             tasklist=Task.NEXT_ACTION,
             project=project,
+            project_order=1,
             user=user,
         )
-        task2 = Task.objects.create(
+        Task.objects.create(
             name="Testing task 2",
             tasklist=Task.NEXT_ACTION,
             project=project,
+            project_order=2,
             user=user,
         )
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["task_list"], [])
+        # The project's first task is shown even though it has not
+        # started yet; the rest of the project waits for its turn.
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            [repr(task1)],
+            transform=repr,
+        )
 
-    def test_project_task_start_date_future_not_shown_w_due_date(self):
+    def test_project_task_start_date_future_shown_w_due_date(self):
         user = mylogin(self)
         project = create_project(user)
         task1 = Task.objects.create(
@@ -766,18 +929,24 @@ class TaskListViewTests(TestCase):
             due_date=datetime.date.today() + datetime.timedelta(15),
             tasklist=Task.NEXT_ACTION,
             project=project,
+            project_order=1,
             user=user,
         )
-        task2 = Task.objects.create(
+        Task.objects.create(
             name="Testing task 2",
             tasklist=Task.NEXT_ACTION,
             due_date=datetime.date.today() + datetime.timedelta(15),
             project=project,
+            project_order=2,
             user=user,
         )
         response = self.client.get(reverse("task_list_tasklist", args=("nextactions",)))
         self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["task_list"], [])
+        self.assertQuerySetEqual(
+            response.context["task_list"],
+            [repr(task1)],
+            transform=repr,
+        )
 
     def test_tasks_in_context(self):
         user = mylogin(self)
@@ -2076,7 +2245,9 @@ class GoalDetailTest(TestCase):
         self.assertContains(response, 'NA position')
         tasks = {t.pk: t for t in response.context['task_list']}
         self.assertEqual(tasks[task1.pk].nextactions_position, 1)
-        self.assertIsNone(tasks[task2.pk].nextactions_position)
+        # Blocked tasks are shown in the next actions list too, right
+        # after their blocker.
+        self.assertEqual(tasks[task2.pk].nextactions_position, 2)
 
     def test_goal_detail_shows_blocked_tasks_and_blocker(self):
         task1 = Task.objects.create(

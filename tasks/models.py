@@ -272,6 +272,11 @@ class Task(models.Model):
         list page. For any other slug, return the user's tasks newest
         first, like get_task_plan() does.
 
+        The 'nextactions' list shows every next action, including the
+        ones whose start date is still in the future and the ones
+        blocked by another task; _apply_nextactions_ordering_rules()
+        places them after the tasks that must go first.
+
         Side-effect free: unlike get_task_plan(), it does not refresh
         planned_end_date, so it is safe to call from read-only views
         such as the goal detail page.
@@ -285,7 +290,15 @@ class Task(models.Model):
         else:
             search_filter = Q(status=cls.PENDING) | Q(status=cls.BLOCKED)
 
+        is_nextactions = tasklist_slug == 'nextactions'
+
         if start_date and start_date == 'ignore':
+            query = Q()
+        elif is_nextactions:
+            # Every next action is shown, including the ones whose start
+            # date is still in the future: the list ordering (see
+            # _apply_nextactions_ordering_rules) places them after the
+            # tasks due/planned before their start date.
             query = Q()
         else:
             q1 = Q(start_date=datetime.date.today()) & Q(start_time__lte=datetime.datetime.now())
@@ -304,11 +317,17 @@ class Task(models.Model):
             else:
                 tasklist = cls.SOMEDAY_MAYBE
 
+            # Blocked tasks are shown in the next actions list too,
+            # right after the task that blocks them.
+            if is_nextactions:
+                status_filter = Q(status__in=[cls.PENDING, cls.BLOCKED])
+            else:
+                status_filter = Q(status=cls.PENDING)
+
             tasks_wo_project = cls.objects.filter(
                             user=user,
                             tasklist=tasklist,
-                            status=cls.PENDING,
-                            project__isnull=True).filter(query).annotate(
+                            project__isnull=True).filter(status_filter).filter(query).annotate(
                                 overdue=Case(
                                         When(due_date__lte=datetime.datetime.now(), then=1),
                                         default=2,
@@ -330,10 +349,9 @@ class Task(models.Model):
 
             last_task_from_each_project = cls.objects.filter(
                 user=user,
-                status=cls.PENDING,
                 project__isnull=False,
                 project__status=Project.OPEN,
-            ).order_by('project_id', 'project_order').distinct('project_id')
+            ).filter(status_filter).order_by('project_id', 'project_order').distinct('project_id')
 
             q5 = Q(tasklist=tasklist)
             query = query & q5
@@ -364,6 +382,9 @@ class Task(models.Model):
 
             task_list = list(tasks)
 
+            if is_nextactions:
+                task_list = cls._apply_nextactions_ordering_rules(task_list)
+
             sorted_ids = [obj.id for obj in task_list]
 
             # Create a Case expression for custom ordering
@@ -374,10 +395,139 @@ class Task(models.Model):
 
             # Create a QuerySet ordered by the custom Case expression
             tasks = cls.objects.filter(id__in=sorted_ids).order_by(preserved_order).select_related(
-                'timer_session'
+                'timer_session', 'blocked_by',
             )
 
             return tasks
+
+    @classmethod
+    def has_started(cls, task):
+        """
+        True when the task's start date/time has already arrived, so it
+        can be worked on right now. Tasks without a start date have
+        always started.
+        """
+        if task.start_date is None:
+            return True
+        today = datetime.date.today()
+        if task.start_date < today:
+            return True
+        if task.start_date > today:
+            return False
+        if task.start_time is None:
+            return True
+        return task.start_time <= datetime.datetime.now().time()
+
+    @classmethod
+    def nextactions_schedule_key(cls, task):
+        """
+        The date a task is scheduled around in the next actions list:
+        its start date if it has not started yet, otherwise its due date
+        or planned end date, whichever comes first. None when a started
+        task has neither (such tasks are not date-constrained).
+        """
+        if not cls.has_started(task):
+            return task.start_date
+        dates = [
+            d for d in (task.due_date, task.planned_end_date)
+            if d is not None
+        ]
+        return min(dates) if dates else None
+
+    @classmethod
+    def _last_scheduled_on_or_before(cls, tasks, limit):
+        """
+        Index of the last task of `tasks` scheduled on or before `limit`
+        (see nextactions_schedule_key), or None when there is none.
+        """
+        last = None
+        for i, task in enumerate(tasks):
+            key = cls.nextactions_schedule_key(task)
+            if key is not None and key <= limit:
+                last = i
+        return last
+
+    @classmethod
+    def _apply_nextactions_ordering_rules(cls, task_list):
+        """
+        Reorder a next actions list (in the order the database gave it)
+        so that:
+
+        1. A task whose start date is still in the future appears after
+           every task that is due (due_date) or planned
+           (planned_end_date) on or before that start date.
+        2. A task blocked by another task of the list appears after its
+           blocker (whole chains included, for multi-level blocking).
+
+        Tasks that already respect both rules keep the relative order
+        the database gave them. Blocked tasks whose blocker is not part
+        of the list keep their database position too.
+        """
+        in_list = {t.pk for t in task_list}
+        children = {}
+        anchors = []
+        for task in task_list:
+            if task.blocked_by_id in in_list:
+                children.setdefault(task.blocked_by_id, []).append(task)
+            else:
+                anchors.append(task)
+
+        # Rule 1: move the tasks that have not started yet to their
+        # position in the schedule, earliest start date first.
+        not_started = [t for t in anchors if not cls.has_started(t)]
+        if not_started:
+            not_started.sort(
+                key=lambda t: (t.start_date, t.start_time or datetime.time.min)
+            )
+            placed = [t for t in anchors if cls.has_started(t)]
+            for task in not_started:
+                boundary = cls._last_scheduled_on_or_before(
+                    placed, task.start_date
+                )
+                placed.insert(boundary + 1 if boundary is not None else 0, task)
+            anchors = placed
+
+        # Rule 2: place every task blocked by another task of the list
+        # after its blocker, but never earlier than the position rule 1
+        # gives it (so a future-start blocked task still respects its
+        # start date when possible).
+        ordered = anchors
+        unplaced = [t for t in task_list if t.blocked_by_id in in_list]
+        while unplaced:
+            progress = False
+            remaining = []
+            for task in unplaced:
+                positions = {t.pk: i for i, t in enumerate(ordered)}
+                blocker_pos = positions.get(task.blocked_by_id)
+                if blocker_pos is None:
+                    # The blocker itself still has to be placed (chain).
+                    remaining.append(task)
+                    continue
+                if cls.has_started(task):
+                    insert_at = blocker_pos + 1
+                else:
+                    boundary = cls._last_scheduled_on_or_before(
+                        ordered, task.start_date
+                    )
+                    insert_at = (
+                        blocker_pos + 1
+                        if boundary is None
+                        else max(blocker_pos, boundary) + 1
+                    )
+                ordered.insert(insert_at, task)
+                progress = True
+            if not progress:
+                break
+            unplaced = remaining
+
+        # Anything left over (blocked_by cycles, which should never
+        # happen) keeps its database order at the end of the list.
+        placed_pks = {t.pk for t in ordered}
+        for task in task_list:
+            if task.pk not in placed_pks:
+                ordered.append(task)
+
+        return ordered
 
     @classmethod
     def get_task_plan(cls, tasklist_slug, available_time, status, start_date, user):
@@ -441,6 +591,19 @@ class Task(models.Model):
             plan_date = cls.next_business_day(plan_date, holiday_ranges)
 
         for task in tasks:
+            # A task cannot be worked on before its start date:
+            # fast-forward the plan to that day (next working day when
+            # the start date falls on a weekend or holiday).
+            if task.start_date and task.start_date > plan_date:
+                if current_group:
+                    groups.append(current_group)
+                    current_group = []
+                    group_sum = 0
+                first_group = False
+                plan_date = task.start_date
+                if not cls.is_working_day(plan_date, holiday_ranges):
+                    plan_date = cls.next_business_day(plan_date, holiday_ranges)
+
             if first_group and plan_date == datetime.date.today():
                 working_time_available_time = delta.total_seconds() / 3600
             else:

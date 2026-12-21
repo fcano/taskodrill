@@ -70,7 +70,7 @@
         </div>
         <div class="form-group mr-2 fieldWrapper">
             {{ form.blocked_by.errors }}
-            <label class="col-form-label-sm" for="{{ form.blocked_by.id_for_label }}">Blocked by</label> <img src="/static/tasks/help-circle.svg" width="12" data-toggle='tooltip' title='The task will not be shown in the Next Actions list until the blocking task is done' />
+            <label class="col-form-label-sm" for="{{ form.blocked_by.id_for_label }}">Blocked by</label> <img src="/static/tasks/help-circle.svg" width="12" data-toggle='tooltip' title='The task is shown in the Next Actions list right after the blocking task, which must be done first' />
             {{ form.blocked_by }}
         </div>
         <div class="form-group mr-2 fieldWrapper">
